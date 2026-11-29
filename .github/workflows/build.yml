@@ -1,0 +1,24 @@
+name: build
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - name: Build dependencies
+        run: sudo apt-get update -y && sudo apt-get install -y liburing-dev clang
+      - name: Toolchain
+        run: rustup show
+      - name: Unit tests (sliding sync)
+        run: cargo test --locked -p conduwuit_api -- sync
+      - name: Build
+        run: cargo build --locked --release --bin conduwuit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: conduwuit-x86_64-linux-gnu
+          path: target/release/conduwuit

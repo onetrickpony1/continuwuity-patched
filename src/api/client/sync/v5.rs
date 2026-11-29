@@ -259,6 +259,32 @@ async fn collect_sync_response(
 		.chain(all_invited_rooms.clone())
 		.chain(all_knocked_rooms.clone());
 
+	// Rooms the user left, or was kicked or banned from, since the last sync. A
+	// left room is in no list, so without this the client is never told about
+	// the leave and keeps showing the room. Classic /sync sends these under
+	// `rooms.leave`; here the room comes down with its leave event.
+	let newly_left_rooms: Vec<(OwnedRoomId, PduEvent)> = if globalsince == 0 {
+		Vec::new()
+	} else {
+		services
+			.rooms
+			.state_cache
+			.rooms_left(sender_user)
+			.filter_map(|(room_id, leave_pdu)| async move {
+				let leave_pdu = leave_pdu?;
+				let left_count = services
+					.rooms
+					.state_cache
+					.get_left_count(&room_id, sender_user)
+					.await
+					.ok()?;
+				(left_count > globalsince && left_count <= next_batch)
+					.then_some((room_id, leave_pdu))
+			})
+			.collect()
+			.await
+	};
+
 	let pos = next_batch.to_string();
 
 	let mut todo_rooms: TodoRooms = BTreeMap::new();
@@ -345,6 +371,22 @@ async fn collect_sync_response(
 		&mut timeline_event_ids,
 	)
 	.await?;
+
+	for (room_id, leave_pdu) in newly_left_rooms {
+		if allowed_rooms.contains(&room_id) || response.rooms.contains_key(&room_id) {
+			continue;
+		}
+		response.rooms.insert(
+			room_id,
+			assign!(sync_events::v5::response::Room::new(), {
+				initial: Some(false),
+				required_state: vec![Event::into_format(leave_pdu.clone())],
+				timeline: vec![Event::into_format(leave_pdu)],
+				limited: false,
+				num_live: Some(uint!(1)),
+			}),
+		);
+	}
 
 	response.extensions.sticky_events = collect_sticky_events(
 		services,
