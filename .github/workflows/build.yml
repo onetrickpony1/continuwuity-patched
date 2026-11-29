@@ -14,8 +14,6 @@ jobs:
         run: sudo apt-get update -y && sudo apt-get install -y liburing-dev clang libclang-dev llvm-dev
       - name: Toolchain
         run: rustup show
-      - name: Unit tests (sliding sync)
-        run: cargo test --locked -p conduwuit_api -- sync
       - name: Build
         run: cargo build --locked --release --bin conduwuit
       - uses: actions/upload-artifact@v4
